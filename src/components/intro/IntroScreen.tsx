@@ -227,7 +227,16 @@ export function IntroScreen() {
   const bootstrappedRef = useRef(false);
   /** Where to go after the Amiga chapter title card (+ optional cloud sync). */
   const afterChapterRef = useRef<AfterChapterPhase>("name");
-  /** Cloud PUT only after intro continue (avoids sync UI over title card). */
+  /**
+   * Cloud PUT only once the current sign-in has actually been reconciled
+   * against whatever is already saved in the cloud (fetched + merged, or the
+   * user explicitly chose which save wins). Set it ONLY right after that —
+   * never as a blanket "we passed the intro" flag — otherwise a later
+   * mid-session login (e.g. the in-town "Logg inn med Google" button, after
+   * playing a while unauthenticated) would let the autosave effect below
+   * push the current local stats straight to the cloud with no comparison,
+   * silently overwriting a real cloud save tied to that account.
+   */
   const postIntroCloudOkRef = useRef(false);
   const chapterContinueLockRef = useRef(false);
   /** Last hunt HUD distance — used to delta-accumulate into lifetimeDistanceM. */
@@ -413,6 +422,42 @@ export function IntroScreen() {
   }
 
   /**
+   * Fetch local + cloud saves and reconcile them: show the conflict dialog
+   * if both are named, otherwise apply whichever one exists. Does NOT touch
+   * postIntroCloudOkRef itself — callers mark reconciliation done once this
+   * resolves, so a result of "conflict" (modal shown, user hasn't chosen
+   * yet) correctly leaves cloud autosave blocked until they do.
+   */
+  async function reconcileCloudSave(): Promise<"conflict" | "cloud" | "local" | "none"> {
+    const local = loadPlayerSave();
+    const cloud = await fetchCloudSave();
+
+    const localNamed = !!local?.stats.name;
+    const cloudNamed = !!cloud?.stats.name;
+
+    if (localNamed && cloudNamed && local && cloud) {
+      setSaveConflict({ local, cloud });
+      setAuthNote("Innlogget — velg lokal eller sky-save.");
+      return "conflict";
+    }
+
+    if (cloudNamed && cloud) {
+      applyChosenSave(cloud);
+      setAuthNote("Innlogget — save hentet fra sky.");
+      return "cloud";
+    }
+
+    if (localNamed && local) {
+      applyChosenSave(local);
+      await putCloudSave(local.stats, local.savedAtMs);
+      setAuthNote("Innlogget — lokal save lastet opp til sky.");
+      return "local";
+    }
+
+    return "none";
+  }
+
+  /**
    * After Amiga title card: optional cloud sync, then town / name / exam.
    * Keeps sync UI and conflict dialog off the chapter screen.
    */
@@ -421,7 +466,6 @@ export function IntroScreen() {
     chapterContinueLockRef.current = true;
 
     const finish = (nextPhase: AfterChapterPhase) => {
-      postIntroCloudOkRef.current = true;
       setCloudSyncing(false);
       setPhase(nextPhase);
       chapterContinueLockRef.current = false;
@@ -436,6 +480,9 @@ export function IntroScreen() {
     }
 
     if (!authenticated) {
+      // Not signed in yet — nothing to reconcile against the cloud. Leave
+      // postIntroCloudOkRef false: if the player signs in later mid-session,
+      // the effect below will reconcile before any cloud push is allowed.
       finish(afterChapterRef.current);
       return;
     }
@@ -443,30 +490,16 @@ export function IntroScreen() {
     setPhase("loading");
     setCloudSyncing(true);
     try {
-      const local = loadPlayerSave();
-      const cloud = await fetchCloudSave();
-
-      const localNamed = !!local?.stats.name;
-      const cloudNamed = !!cloud?.stats.name;
-
-      if (localNamed && cloudNamed && local && cloud) {
-        setSaveConflict({ local, cloud });
-        setAuthNote("Innlogget — velg lokal eller sky-save.");
+      const result = await reconcileCloudSave();
+      if (result === "conflict") {
         setCloudSyncing(false);
         // Conflict modal over name — never over the Amiga title card.
         setPhase("name");
         chapterContinueLockRef.current = false;
         return;
       }
-
-      if (cloudNamed && cloud) {
-        applyChosenSave(cloud);
-        setAuthNote("Innlogget — save hentet fra sky.");
-      } else if (localNamed && local) {
-        applyChosenSave(local);
-        await putCloudSave(local.stats, local.savedAtMs);
-        setAuthNote("Innlogget — lokal save lastet opp til sky.");
-      } else {
+      postIntroCloudOkRef.current = true;
+      if (result === "none") {
         setName("");
         afterChapterRef.current = "name";
         setAuthNote("Innlogget — opprett jeger.");
@@ -476,10 +509,43 @@ export function IntroScreen() {
       setAuthNote(
         "Innlogget, men sky-save feilet — bruker lokal lagring.",
       );
+      postIntroCloudOkRef.current = true;
     }
 
     finish(afterChapterRef.current);
   }
+
+  /**
+   * A login that happens mid-session (e.g. the in-town "Logg inn med
+   * Google" button, after already playing unauthenticated) never goes
+   * through continueAfterChapter. Without this, postIntroCloudOkRef would
+   * still be false here, so nothing would ever sync to the cloud after such
+   * a login — or worse, if it were set blindly, the autosave effect below
+   * would push current local stats straight to the cloud with no
+   * comparison. Reconcile explicitly the first time this happens instead.
+   */
+  useEffect(() => {
+    if (authStatus !== "authenticated") return;
+    if (postIntroCloudOkRef.current) return;
+    if (phase === "loading" || phase === "chapter") return; // continueAfterChapter handles this pass
+    let cancelled = false;
+    (async () => {
+      setCloudSyncing(true);
+      try {
+        const result = await reconcileCloudSave();
+        if (cancelled) return;
+        if (result !== "conflict") postIntroCloudOkRef.current = true;
+      } catch (err) {
+        console.warn("Cloud reconcile after mid-session login failed", err);
+      } finally {
+        if (!cancelled) setCloudSyncing(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authStatus, phase]);
 
   function chooseCloudSave() {
     if (!saveConflict) return;
@@ -1079,7 +1145,7 @@ export function IntroScreen() {
   /** Persist Real data immediately (local + cloud) — don't wait for debounce. */
   const commitRealDataStats = useCallback((next: PlayerStats) => {
     savePlayerStats(next);
-    if (authStatus === "authenticated") {
+    if (authStatus === "authenticated" && postIntroCloudOkRef.current) {
       void putCloudSave(next).catch((err) => {
         console.warn("Cloud save (Real data) failed", err);
       });

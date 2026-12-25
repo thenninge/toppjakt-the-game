@@ -188,8 +188,13 @@ type SpotViewProps = {
     distanceM: number,
     shotBearingDeg: number,
   ) => number | null;
-  /** LRF Engage / eyes lock — parent enters Aware. */
-  onBirdObserved: (info: BirdObservedInfo) => void;
+  /** LRF Engage / eyes lock — parent enters Aware (or Smygjakt when forced). */
+  onBirdObserved: (
+    info: BirdObservedInfo,
+    opts?: { forceSmygjakt?: boolean },
+  ) => void;
+  /** Smygjakt-modus is on in settings — show the separate "Smyg" button. */
+  smygjaktMode?: boolean;
   /**
    * Sticky Engage after «Til spotting» from Aware — reopen the same
    * encounter without a new LRF (player may re-range first).
@@ -455,6 +460,7 @@ export function SpotView({
   solveLrfHold,
   solveElevClicks,
   onBirdObserved,
+  smygjaktMode = false,
   onResumeEngage,
   engageResumeActive = false,
   onOpenAware,
@@ -1559,7 +1565,15 @@ export function SpotView({
     onResumeEngage?.();
   }
 
+  function engageRangedBirdSmygjakt() {
+    if (rangedBird) {
+      onBirdObserved(rangedBird, { forceSmygjakt: true });
+    }
+  }
+
   const showEngage = !!rangedBird || !!engageResumeActive;
+  const showSmyg =
+    !!rangedBird && smygjaktMode && rangedBird.placement.species !== "ugle";
   engageRef.current = engageRangedBird;
   canEngageRef.current = showEngage;
 
@@ -1967,11 +1981,21 @@ export function SpotView({
                 onClick={engageRangedBird}
                 title={
                   rangedBird
-                    ? "E — gå til Aware med ranged fugl"
-                    : "E — tilbake til Aware (samme engagement)"
+                    ? "E — engasjer ranged fugl"
+                    : "E — tilbake til engasjement"
                 }
               >
                 Engage
+              </button>
+            ) : null}
+            {showSmyg ? (
+              <button
+                type="button"
+                className="intro-button spot-engage-btn"
+                onClick={engageRangedBirdSmygjakt}
+                title="Gå i smygjakt mot ranged fugl"
+              >
+                Smyg
               </button>
             ) : null}
             {/* Separate bino + thermal spotter: switch optic without leaving to map. */}

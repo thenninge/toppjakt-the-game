@@ -134,7 +134,7 @@ import {
   type SmygjaktReadyPayload,
   type SmygjaktSeason,
   type SmygjaktSpookPayload,
-} from "@/lib/smygjakt/engine";
+} from "@/lib/smygjakt/bridge";
 import { parseIsoDate, seasonProgress01 } from "@/lib/hunt/calendar";
 import {
   BAGRIDER_REST_CALM_MULT,
@@ -2708,6 +2708,8 @@ export function HuntMapView({
       deferOpen?: boolean;
       /** Restore Deploy gun when Aware finally opens. */
       returnGunDeployed?: boolean;
+      /** "Smyg" button on Spot — enter Smygjakt instead of Aware. */
+      forceSmygjakt?: boolean;
     },
   ): AwareSession | null {
     if (!canHuntAtTime(clockMinutes)) {
@@ -2926,7 +2928,7 @@ export function HuntMapView({
     if (opts?.deferOpen) {
       return session;
     }
-    if (smygjaktMode && info.placement.species !== "ugle") {
+    if (opts?.forceSmygjakt && smygjaktMode && info.placement.species !== "ugle") {
       setSmygjaktSession({ ...session, seed: hashSeedFromString(birdId) });
       setLog(
         (resumedStand ? "Du står der du var sist i denne cella. " : "") +
@@ -3767,10 +3769,7 @@ export function HuntMapView({
       return next;
     });
     // Grener delvis i veien — risikabel, men ikke blokkert, skuddbane (ingen eksakt tall vises).
-    const branchDeflectionChance01 =
-      payload.losGrade === "partial"
-        ? Math.min(0.5, 0.15 + payload.branchHits * 0.08)
-        : 0;
+    const branchDeflectionChance01 = payload.losGrade === "partial" ? 0.3 : 0;
     setShootSession({
       imageSrc: session.imageSrc,
       bird: {
@@ -6019,6 +6018,7 @@ export function HuntMapView({
         solveLrfHold={solveLrfHold}
         solveElevClicks={solveElevClicks}
         onBirdObserved={onBirdObserved}
+        smygjaktMode={smygjaktMode}
         onLrfSample={(sample) => {
           lastSpotLrfRef.current = {
             bearingDeg: sample.bearingDeg,
