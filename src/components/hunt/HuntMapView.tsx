@@ -127,6 +127,15 @@ import { WalkView } from "@/components/hunt/WalkView";
 import { AtmospherePauseView } from "@/components/hunt/AtmospherePauseView";
 import { ShotVideoView } from "@/components/hunt/ShotVideoView";
 import { AwareAppView, type AwareShootStance, type AwareLeaveOpts } from "@/components/aware/AwareAppView";
+import { SmygjaktView } from "@/components/hunt/SmygjaktView";
+import {
+  hashSeedFromString,
+  type SmygjaktCancelPayload,
+  type SmygjaktReadyPayload,
+  type SmygjaktSeason,
+  type SmygjaktSpookPayload,
+} from "@/lib/smygjakt/engine";
+import { parseIsoDate, seasonProgress01 } from "@/lib/hunt/calendar";
 import {
   BAGRIDER_REST_CALM_MULT,
   bipodSpecForShootRest,
@@ -337,6 +346,8 @@ type HuntMapViewProps = {
   focusTriggerBarLength?: FocusTriggerBarLength;
   /** Player Settings: Zen — no passive / Deploy / anlegg nerve. */
   zenMode?: boolean;
+  /** Player Settings: Smygjakt — procedural forest/LOS stalk instead of Aware's flat photo. */
+  smygjaktMode?: boolean;
   customsMods?: CustomsMods;
   weather: DayWeather;
   onAffinitiesChange: (next: Record<string, number>) => void;
@@ -479,6 +490,11 @@ type ShootSession = {
   rangeSource: "lrf" | "estimated";
   /** Bird nerve carried from Aware (distance/move/cam already baked in). */
   birdNerve: number;
+  /**
+   * Smygjakt partial LOS: branches may deflect the bullet before it reaches
+   * the bird. Rolled once at fire time — forces a miss, no numeric % shown.
+   */
+  branchDeflectionChance01?: number;
 };
 
 type AwareSession = {
@@ -526,6 +542,9 @@ type AwareSession = {
    */
   postShotSkuddpar?: boolean;
 };
+
+/** Smygjakt replaces the Aware flat-photo stalk with the procedural forest/LOS minigame — same session shape, plus a stable per-encounter seed. */
+type SmygjaktSession = AwareSession & { seed: number };
 
 type EatSession = {
   imageSrc: string;
@@ -659,6 +678,7 @@ export function HuntMapView({
   scopeZoomOnFocus = DEFAULT_SCOPE_ZOOM_ON_FOCUS,
   focusTriggerBarLength = DEFAULT_FOCUS_TRIGGER_BAR_LENGTH,
   zenMode = DEFAULT_ZEN_MODE,
+  smygjaktMode = false,
   customsMods = EMPTY_CUSTOMS_MODS,
   weather: dayWeatherProp,
   onAffinitiesChange,
@@ -837,6 +857,7 @@ export function HuntMapView({
     reticleIllum: number;
   } | null>(null);
   const [awareSession, setAwareSession] = useState<AwareSession | null>(null);
+  const [smygjaktSession, setSmygjaktSession] = useState<SmygjaktSession | null>(null);
   const [shotPairs, setShotPairs] = useState<ShotPair[]>([]);
   /** Hit fasit overlay after finding a dead bird (with or without Triggercam). */
   const [findHitAar, setFindHitAar] = useState<ShotPair | null>(null);
@@ -1807,7 +1828,7 @@ export function HuntMapView({
   ]);
 
   // Spot/map nerve — only during skuddlys (no flush theatre after dark).
-  const inAwareOrShoot = !!(awareSession || shootSession);
+  const inAwareOrShoot = !!(awareSession || smygjaktSession || shootSession);
   const spotOpen = !!spotSession;
   const discoveredActive = !!(birdEncounter?.discovered);
   const skuddlysOpen = canHuntAtTime(clockMinutes);
@@ -2905,6 +2926,14 @@ export function HuntMapView({
     if (opts?.deferOpen) {
       return session;
     }
+    if (smygjaktMode && info.placement.species !== "ugle") {
+      setSmygjaktSession({ ...session, seed: hashSeedFromString(birdId) });
+      setLog(
+        (resumedStand ? "Du står der du var sist i denne cella. " : "") +
+          `Fugl merket (${Math.round(birdBearing)}° · ca. ${measured} m) — smygjakt i gang.`,
+      );
+      return session;
+    }
     setAwareSession(session);
     setLog(
       (resumedStand
@@ -3629,6 +3658,156 @@ export function HuntMapView({
       return next;
     });
     queueNervousFlush(result.event);
+  }
+
+  /** Smygjakt "Avbryt" — back to the map; the clock already moved via onGameSeconds while sneaking. */
+  function onSmygjaktCancel(payload: SmygjaktCancelPayload) {
+    const session = smygjaktSession;
+    setSmygjaktSession(null);
+    if (session) {
+      const nerve = Math.min(ENCOUNTER_NERVE.nerveCap, Math.max(0, payload.nerve));
+      const distanceM = Math.max(1, Math.round(payload.distanceM));
+      const enc: BirdEncounter = {
+        birdId: session.bird.birdId,
+        distanceM,
+        nerve,
+        discovered: true,
+      };
+      birdEncounterRef.current = enc;
+      setBirdEncounter(enc);
+      latentSpotNerveRef.current[session.bird.birdId] = { distanceM, nerve };
+    }
+    setEngageResume(null);
+    setLog("Du avbryter smygjakten. Fuglen er fortsatt der.");
+    setPanel("arrived");
+  }
+
+  /** Bird flushed for good (second spook) — same consequence as an Aware flush. */
+  function onSmygjaktSpook(_payload: SmygjaktSpookPayload) {
+    if (!smygjaktSession || !map) return;
+    const id = smygjaktSession.bird.birdId;
+    const result = spookBird(birds, id, map);
+    setBirds(result.birds);
+    setSpotLayoutByCell((prev) => {
+      const next: Record<string, SpotCellLayout> = {};
+      for (const [key, layout] of Object.entries(prev)) {
+        next[key] = {
+          ...layout,
+          placements: layout.placements.filter((p) => p.birdId !== id),
+        };
+      }
+      return next;
+    });
+    setBirdMapContacts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setSmygjaktSession(null);
+    queueNervousFlush(result.event);
+    setPanel("arrived");
+  }
+
+  /** Lying down with clear or partial line of sight — hand off to the real ballistic shot. */
+  function onSmygjaktReady(payload: SmygjaktReadyPayload) {
+    const session = smygjaktSession;
+    if (!session) return;
+    if (!canHuntAtTime(clockMinutes)) {
+      setSmygjaktSession(null);
+      setLog("Skuddlys over — ingen skudd i mørket.");
+      setPanel("arrived");
+      return;
+    }
+    const bearingDeg = ((Math.round(payload.bearingDeg) % 360) + 360) % 360;
+    const hunterStand =
+      session.hunterPos ?? (map ? cellCenterOnAwareMap(pos, map) : { x: 50, y: 50 });
+    const rawBirdPt = birdMarkerOnAwareMap(payload.distanceM, bearingDeg, {
+      origin: hunterStand,
+      maxM: map ? awareMapMaxMFor(map) : undefined,
+    });
+    const birdPt = ensureCellPointOnAwareMap(rawBirdPt);
+    const trueDistanceM = Math.max(40, Math.round(payload.distanceM));
+    let measuredDistanceM = trueDistanceM;
+    if (
+      !hasExactBallistics &&
+      session.rangeSource === "lrf" &&
+      session.trueDistanceM > 0
+    ) {
+      const bias = session.measuredDistanceM / session.trueDistanceM;
+      measuredDistanceM = Math.max(40, Math.round(trueDistanceM * bias));
+    }
+    const cw = crosswindMs(weather.live.windSpeedMs, weather.live.windFromDeg, bearingDeg);
+    const density = densityRatioFromTempC(weather.live.temperatureC);
+    let hold = session.ballisticHold;
+    if (hasExactBallistics && primaryAmmo) {
+      const solve = kestrelSolveAmmo(
+        primaryAmmo.ammo,
+        primaryAmmo.id,
+        kestrelProfiles,
+        realSolveArg,
+      );
+      hold = exactBallisticHold(solve.ammo, trueDistanceM, cw, {
+        densityRatio: density,
+        powderTempC: weather.live.temperatureC,
+        dvDtMpsPerC: solve.dvDtMpsPerC,
+      });
+    }
+    setSmygjaktSession(null);
+    const nerve = Math.min(ENCOUNTER_NERVE.nerveCap, Math.max(0, payload.nerve));
+    rememberAwareStand(hunterStand);
+    setBirdEncounter(() => {
+      const next: BirdEncounter = {
+        birdId: session.bird.birdId,
+        distanceM: trueDistanceM,
+        nerve,
+        discovered: true,
+      };
+      birdEncounterRef.current = next;
+      return next;
+    });
+    // Grener delvis i veien — risikabel, men ikke blokkert, skuddbane (ingen eksakt tall vises).
+    const branchDeflectionChance01 =
+      payload.losGrade === "partial"
+        ? Math.min(0.5, 0.15 + payload.branchHits * 0.08)
+        : 0;
+    setShootSession({
+      imageSrc: session.imageSrc,
+      bird: {
+        ...session.bird,
+        distanceM: trueDistanceM,
+        widthPct: rescaleSpriteWidthPct(
+          session.bird.widthPct,
+          session.trueDistanceM,
+          trueDistanceM,
+        ),
+      },
+      trueDistanceM,
+      measuredDistanceM,
+      ballisticHold: hold,
+      crosswindMs: cw,
+      densityRatio: density,
+      bearingDeg,
+      hunterPos: hunterStand,
+      birdPos: birdPt,
+      camcorderActive: false,
+      chronoActive: false,
+      kestrelEnviroActive: false,
+      triggercamActive: false,
+      gunDeployed: false,
+      rest: "none",
+      bagriderActive: false,
+      gunPrepOnly: false,
+      scanBirdPlacements: undefined,
+      rangeSource: session.rangeSource,
+      birdNerve: nerve,
+      branchDeflectionChance01,
+    });
+    setLog(
+      payload.losGrade === "partial"
+        ? `Grener delvis i veien — risikabelt skudd. ${Math.round(bearingDeg)}° · ${trueDistanceM} m.`
+        : `Fri bane liggende. ${Math.round(bearingDeg)}° · ${trueDistanceM} m.`,
+    );
   }
 
   function abortShoot() {
@@ -5539,6 +5718,7 @@ export function HuntMapView({
         landscapeBirdWidthPct={shootSession.bird.widthPct}
         camoSneakPct={camoSneakPct}
         birdNerve={shootSession.birdNerve}
+        branchDeflectionChance01={shootSession.branchDeflectionChance01 ?? 0}
         onAffinitiesChange={onAffinitiesChange}
         onConsumeAmmo={onConsumeAmmo}
         onEnsureZeroing={onEnsureZeroing}
@@ -5601,6 +5781,54 @@ export function HuntMapView({
             return next;
           });
         }}
+      />
+    );
+  }
+
+  if (smygjaktSession && map) {
+    const huntCalDate = dayWeatherProp.huntDateIso
+      ? parseIsoDate(dayWeatherProp.huntDateIso)
+      : null;
+    const seasonT = huntCalDate ? seasonProgress01(huntCalDate) : 0;
+    const smygjaktSeason: SmygjaktSeason =
+      seasonT < 0.4 ? "early" : seasonT < 0.8 ? "late" : "winter";
+    return (
+      <SmygjaktView
+        seed={smygjaktSession.seed}
+        distanceM={smygjaktSession.trueDistanceM}
+        bearingDeg={smygjaktSession.birdBearingDeg}
+        species={smygjaktSession.bird.species === "tiur" ? "tiur" : "orrhane"}
+        season={smygjaktSeason}
+        camoSneakPct={camoSneakPct}
+        initialNerve={
+          smygjaktSession.returnNerve ??
+          birdEncounter?.nerve ??
+          initialEncounterNerve(
+            birds.find((b) => b.id === smygjaktSession.bird.birdId)
+              ?.spookCount ?? 0,
+          )
+        }
+        windSpeedMs={weather.live.windSpeedMs}
+        windFromDeg={weather.live.windFromDeg}
+        lrfRangeErrorPercent={lrfSpec?.rangeErrorPercent}
+        realismNerveRateMult={realismNerveRateMult(realism)}
+        zenMode={zenMode}
+        onGameSeconds={addGameSeconds}
+        onNerveChange={(nerve) => {
+          setBirdEncounter((prev) => {
+            if (!prev) return prev;
+            const next = { ...prev, nerve };
+            birdEncounterRef.current = next;
+            const latent = latentSpotNerveRef.current[prev.birdId];
+            if (latent) {
+              latentSpotNerveRef.current[prev.birdId] = { ...latent, nerve };
+            }
+            return next;
+          });
+        }}
+        onReady={onSmygjaktReady}
+        onCancel={onSmygjaktCancel}
+        onSpook={onSmygjaktSpook}
       />
     );
   }

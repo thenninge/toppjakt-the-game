@@ -340,6 +340,12 @@ type HuntShootViewProps = {
   camoSneakPct?: number;
   /** Bird nerve carried from Aware (0–cap). */
   birdNerve?: number;
+  /**
+   * Smygjakt partial LOS: branches may be in the way of the bullet path.
+   * Rolled once at fire time — on trigger, forces a miss (ammo still spent,
+   * bird can still flush). Never shown to the player as a number.
+   */
+  branchDeflectionChance01?: number;
   onAbort: () => void;
   onShotResult: (result: HuntShotResult) => void;
   /** Advance hunt clock (Enviro tab runs at 5×). */
@@ -515,6 +521,7 @@ export function HuntShootView({
   landscapeBirdWidthPct,
   camoSneakPct = 0,
   birdNerve = 0,
+  branchDeflectionChance01 = 0,
   onAbort,
   onShotResult,
   onGameSeconds,
@@ -1307,14 +1314,18 @@ export function HuntShootView({
       }, 400);
     });
 
-    const { kind, zone } = classifyHuntShot(
-      impact.xMm,
-      impact.yMm,
-      selectedAmmo.ammo.damageFactor,
-      Math.random,
-      shotGeom,
-      birdFlip,
-    );
+    const deflectedByBranch =
+      branchDeflectionChance01 > 0 && Math.random() < branchDeflectionChance01;
+    const { kind, zone } = deflectedByBranch
+      ? { kind: "miss" as const, zone: "none" as const }
+      : classifyHuntShot(
+          impact.xMm,
+          impact.yMm,
+          selectedAmmo.ammo.damageFactor,
+          Math.random,
+          shotGeom,
+          birdFlip,
+        );
     const ammoLive = ammoAtPowderTemp(
       selectedAmmo.ammo,
       powderTempRef.current,
@@ -1340,6 +1351,7 @@ export function HuntShootView({
       v0: ammoLive.v0,
       subsonic: !!selectedAmmo.ammo.subsonic,
       silentShot,
+      deflectedByBranch,
     };
     const pullFactor = triggerPullRef.current;
     const pullLabel =
@@ -1409,20 +1421,22 @@ export function HuntShootView({
       chronoNote = ` · Xero ${shot.v0.toFixed(0)} m/s @ ${powderTempRef.current.toFixed(0)}°C`;
     }
     setStatus(
-      (kind === "instant_kill"
-        ? zone === "head"
-          ? pullLabel + "Headshot — Pink Mist!"
-          : zone === "neck"
-            ? pullLabel +
-              "Du bommet vel? men hadde flaks. Skuddet traff likevel i vital sone."
-            : pullLabel + "Instant kill (grønn sone)!"
-        : kind === "vital_kill"
-          ? pullLabel + "Vitalt treff — fuglen faller."
-          : kind === "ettersok"
-            ? zone === "vital"
-              ? pullLabel + "Vitalt treff, men trenger ettersøk…"
-              : pullLabel + "Treff i kroppen — ettersøk."
-            : pullLabel + "Bom.") +
+      (deflectedByBranch
+        ? pullLabel + "Skuddet streifet en gren på vei mot fuglen — bom."
+        : kind === "instant_kill"
+          ? zone === "head"
+            ? pullLabel + "Headshot — Pink Mist!"
+            : zone === "neck"
+              ? pullLabel +
+                "Du bommet vel? men hadde flaks. Skuddet traff likevel i vital sone."
+              : pullLabel + "Instant kill (grønn sone)!"
+          : kind === "vital_kill"
+            ? pullLabel + "Vitalt treff — fuglen faller."
+            : kind === "ettersok"
+              ? zone === "vital"
+                ? pullLabel + "Vitalt treff, men trenger ettersøk…"
+                : pullLabel + "Treff i kroppen — ettersøk."
+              : pullLabel + "Bom.") +
         dopeNote +
         chronoNote,
     );
@@ -2296,6 +2310,11 @@ export function HuntShootView({
           {rifle.brand} {rifle.name} · {scope.brand} {scope.name} (
           {zoom.toFixed(1)}×) · {status}
         </p>
+        {branchDeflectionChance01 > 0 && !fired && (
+          <p className="hunt-shoot-branch-warning">
+            Grener delvis i veien — risikabelt skudd.
+          </p>
+        )}
       </header>
 
       <div className="range-toolbar ui-compact-actions">

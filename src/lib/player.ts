@@ -23,6 +23,7 @@ import {
   DEFAULT_FOCUS_TRIGGER_BAR_LENGTH,
   DEFAULT_SCOPE_ZOOM_ON_FOCUS,
   DEFAULT_ZEN_MODE,
+  DEFAULT_SMYGJAKT_MODE,
   type FocusTriggerBarLength,
 } from "@/lib/range/playerScopeSettings";
 import { isPackableFoodKind } from "@/lib/food/spec";
@@ -370,6 +371,11 @@ export type PlayerStats = {
    * Movement on the Aware map still raises nerve.
    */
   zenMode: boolean;
+  /**
+   * Smygjakt: replace the Aware flat-photo stalk with the procedural
+   * forest/line-of-sight stalking minigame. Town → Settings.
+   */
+  smygjaktMode: boolean;
   /**
    * Open hunt Aware skuddpar — synced so unfinished recoveries survive
    * across devices for the same terrain/jaktkort day.
@@ -1307,6 +1313,7 @@ export function createInitialStats(): PlayerStats {
     scopeZoomOnFocus: DEFAULT_SCOPE_ZOOM_ON_FOCUS,
     focusTriggerBarLength: DEFAULT_FOCUS_TRIGGER_BAR_LENGTH,
     zenMode: DEFAULT_ZEN_MODE,
+    smygjaktMode: DEFAULT_SMYGJAKT_MODE,
     awareHunt: null,
     jegerprovePassed: false,
     lang: "nb",

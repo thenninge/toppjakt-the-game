@@ -2059,6 +2059,7 @@ export function IntroScreen() {
             scopeZoomOnFocus={stats.scopeZoomOnFocus ?? true}
             focusTriggerBarLength={stats.focusTriggerBarLength ?? "short"}
             zenMode={stats.zenMode ?? false}
+            smygjaktMode={stats.smygjaktMode ?? false}
             customsMods={stats.customsMods}
             weather={weather}
             onAffinitiesChange={(next) =>
@@ -2229,6 +2230,14 @@ export function IntroScreen() {
             onZenModeChange={(zenMode) =>
               setStats((prev) =>
                 prev.zenMode === zenMode ? prev : { ...prev, zenMode },
+              )
+            }
+            smygjaktMode={stats.smygjaktMode ?? false}
+            onSmygjaktModeChange={(smygjaktMode) =>
+              setStats((prev) =>
+                prev.smygjaktMode === smygjaktMode
+                  ? prev
+                  : { ...prev, smygjaktMode },
               )
             }
           />
