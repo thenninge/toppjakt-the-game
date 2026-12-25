@@ -134,7 +134,7 @@ import {
   type SmygjaktReadyPayload,
   type SmygjaktSeason,
   type SmygjaktSpookPayload,
-} from "@/lib/smygjakt/engine";
+} from "@/lib/smygjakt/bridge";
 import { parseIsoDate, seasonProgress01 } from "@/lib/hunt/calendar";
 import {
   BAGRIDER_REST_CALM_MULT,
@@ -3769,10 +3769,7 @@ export function HuntMapView({
       return next;
     });
     // Grener delvis i veien — risikabel, men ikke blokkert, skuddbane (ingen eksakt tall vises).
-    const branchDeflectionChance01 =
-      payload.losGrade === "partial"
-        ? Math.min(0.5, 0.15 + payload.branchHits * 0.08)
-        : 0;
+    const branchDeflectionChance01 = payload.losGrade === "partial" ? 0.3 : 0;
     setShootSession({
       imageSrc: session.imageSrc,
       bird: {
