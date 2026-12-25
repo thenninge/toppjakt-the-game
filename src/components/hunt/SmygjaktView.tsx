@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   createSmygjaktEngine,
   type SmygjaktCancelPayload,
@@ -136,7 +137,12 @@ export function SmygjaktView(props: SmygjaktViewProps) {
 
   const nerveCap = ENCOUNTER_NERVE.flushThreshold;
 
-  return (
+  // Portal to <body>: the host page's panel keeps a lingering (fill-mode)
+  // transform after its entrance animation, which would otherwise make this
+  // position:fixed overlay size itself against that shrink-wrapped panel
+  // instead of the real viewport.
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <div className="smygjakt-root" role="dialog" aria-modal="true" aria-label="Smygjakt">
       <div className="smygjakt-canvas-wrap">
         <canvas ref={canvasRef} className="smygjakt-canvas" />
@@ -229,6 +235,7 @@ export function SmygjaktView(props: SmygjaktViewProps) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

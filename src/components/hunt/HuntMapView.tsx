@@ -2708,6 +2708,8 @@ export function HuntMapView({
       deferOpen?: boolean;
       /** Restore Deploy gun when Aware finally opens. */
       returnGunDeployed?: boolean;
+      /** "Smyg" button on Spot — enter Smygjakt instead of Aware. */
+      forceSmygjakt?: boolean;
     },
   ): AwareSession | null {
     if (!canHuntAtTime(clockMinutes)) {
@@ -2926,7 +2928,7 @@ export function HuntMapView({
     if (opts?.deferOpen) {
       return session;
     }
-    if (smygjaktMode && info.placement.species !== "ugle") {
+    if (opts?.forceSmygjakt && smygjaktMode && info.placement.species !== "ugle") {
       setSmygjaktSession({ ...session, seed: hashSeedFromString(birdId) });
       setLog(
         (resumedStand ? "Du står der du var sist i denne cella. " : "") +
@@ -6019,6 +6021,7 @@ export function HuntMapView({
         solveLrfHold={solveLrfHold}
         solveElevClicks={solveElevClicks}
         onBirdObserved={onBirdObserved}
+        smygjaktMode={smygjaktMode}
         onLrfSample={(sample) => {
           lastSpotLrfRef.current = {
             bearingDeg: sample.bearingDeg,
