@@ -251,6 +251,8 @@ export type HuntShotResult = {
   subsonic?: boolean;
   /** Quiet enough that birds do not flush (subsonic + suppressor). */
   silentShot?: boolean;
+  /** Smygjakt partial LOS: the shot clipped a branch before reaching the bird. */
+  deflectedByBranch?: boolean;
 };
 
 /**

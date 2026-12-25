@@ -5,6 +5,7 @@ import {
   DEFAULT_FOCUS_TRIGGER_BAR_LENGTH,
   DEFAULT_SCOPE_ZOOM_ON_FOCUS,
   DEFAULT_ZEN_MODE,
+  DEFAULT_SMYGJAKT_MODE,
   type FocusTriggerBarLength,
 } from "@/lib/range/playerScopeSettings";
 import {
@@ -29,6 +30,8 @@ type PlayerSettingsViewProps = {
   onFocusTriggerBarLengthChange: (length: FocusTriggerBarLength) => void;
   zenMode: boolean;
   onZenModeChange: (on: boolean) => void;
+  smygjaktMode: boolean;
+  onSmygjaktModeChange: (on: boolean) => void;
 };
 
 /**
@@ -47,6 +50,8 @@ export function PlayerSettingsView({
   onFocusTriggerBarLengthChange,
   zenMode,
   onZenModeChange,
+  smygjaktMode,
+  onSmygjaktModeChange,
 }: PlayerSettingsViewProps) {
   return (
     <div className="admin-office player-settings">
@@ -90,6 +95,22 @@ export function PlayerSettingsView({
                 — jakt: ingen nerve over tid / Deploy / anlegg; bevegelse på
                 Aware-kartet øker fortsatt nerve
                 {zenMode !== DEFAULT_ZEN_MODE ? " · på" : ""}
+              </span>
+            </span>
+          </label>
+          <label className="admin-spot-allow-row">
+            <input
+              type="checkbox"
+              checked={smygjaktMode}
+              onChange={(e) => onSmygjaktModeChange(e.target.checked)}
+            />
+            <span>
+              Smygjakt-modus
+              <span className="admin-spot-allow-hint">
+                {" "}
+                — bytter Aware-stalkingen (flatt bilde) ut med Smygjakt: ekte
+                skog, dekning og siktelinje du beveger deg gjennom selv
+                {smygjaktMode !== DEFAULT_SMYGJAKT_MODE ? " · på" : ""}
               </span>
             </span>
           </label>

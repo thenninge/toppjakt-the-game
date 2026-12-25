@@ -11,6 +11,7 @@ import {
   normalizeFocusTriggerBarLength,
   normalizeScopeZoomOnFocus,
   normalizeZenMode,
+  normalizeSmygjaktMode,
 } from "@/lib/range/playerScopeSettings";
 import { normalizeLoadBenchRecipe } from "@/lib/reloading/recipe";
 import { normalizeArmedLoadPlan } from "@/lib/reloading/loadPhysics";
@@ -269,6 +270,7 @@ export function normalizePlayerStats(raw: unknown): PlayerStats {
       base.focusTriggerBarLength,
     ),
     zenMode: normalizeZenMode(raw.zenMode, base.zenMode),
+    smygjaktMode: normalizeSmygjaktMode(raw.smygjaktMode, base.smygjaktMode),
     awareHunt: normalizeAwareHuntState(raw.awareHunt),
     jegerprovePassed: (() => {
       if (raw.jegerprovePassed === true) return true;

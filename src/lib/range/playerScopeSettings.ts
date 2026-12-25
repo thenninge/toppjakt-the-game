@@ -24,6 +24,8 @@ export const DEFAULT_FOCUS_TRIGGER_BAR_LENGTH: FocusTriggerBarLength =
   "short";
 /** Off by default — practice mode freezes passive bird-nerve. */
 export const DEFAULT_ZEN_MODE = false;
+/** Off by default — swaps the Aware flat-photo stalk for the Smygjakt forest. */
+export const DEFAULT_SMYGJAKT_MODE = false;
 
 export function normalizeScopeZoomOnFocus(
   raw: unknown,
@@ -44,6 +46,14 @@ export function normalizeFocusTriggerBarLength(
 export function normalizeZenMode(
   raw: unknown,
   fallback = DEFAULT_ZEN_MODE,
+): boolean {
+  if (raw === true || raw === false) return raw;
+  return fallback;
+}
+
+export function normalizeSmygjaktMode(
+  raw: unknown,
+  fallback = DEFAULT_SMYGJAKT_MODE,
 ): boolean {
   if (raw === true || raw === false) return raw;
   return fallback;
