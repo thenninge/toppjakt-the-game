@@ -1967,8 +1967,8 @@ export function SpotView({
                 onClick={engageRangedBird}
                 title={
                   rangedBird
-                    ? "E — gå til Aware med ranged fugl"
-                    : "E — tilbake til Aware (samme engagement)"
+                    ? "E — engasjer ranged fugl"
+                    : "E — tilbake til engasjement"
                 }
               >
                 Engage
